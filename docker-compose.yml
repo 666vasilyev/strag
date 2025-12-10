@@ -1,0 +1,72 @@
+services:
+  # PostgreSQL база данных
+  db:
+    image: postgres:16
+    env_file: .env
+    ports:
+      - "5432:5432"
+    volumes:
+      - db_data:/var/lib/postgresql/data
+    networks:
+      - strag_network
+
+
+  # Redis для Celery
+  redis:
+    image: redis:7-alpine
+    container_name: "redis"
+    networks:
+      - strag_network
+
+
+  # FastAPI приложение
+  app:
+    build: .
+    env_file: .env
+    environment:
+      - CELERY_BROKER_URL=redis://redis:6379/0
+      - CELERY_RESULT_BACKEND=redis://redis:6379/0
+    ports:
+      - "8000:8000"
+    volumes:
+      - .:/app
+    command: ["uvicorn", "app.presentation.main:app", "--host", "0.0.0.0", "--port", "8000", "--reload"]
+    networks:
+      - strag_network
+
+  # Alembic миграции
+  alembic:
+    container_name: "alembic"
+    build: ./
+    env_file: .env
+    depends_on:
+      - db
+    volumes:
+      - .:/app
+    command: alembic upgrade head
+    networks:
+      - strag_network
+
+  # Celery worker
+  celery:
+    container_name: "celery"
+    build: ./
+    env_file: .env
+    environment:
+      - CELERY_BROKER_URL=redis://redis:6379/0
+      - CELERY_RESULT_BACKEND=redis://redis:6379/0
+    volumes:
+      - .:/app
+    command: ["celery", "-A", "app.infrastructure.clients.celery", "worker", "--loglevel=info", "--pool=solo"]
+    networks:
+      - strag_network
+
+
+volumes:
+  db_data:
+  redis_data:
+
+networks:
+  strag_network:
+    external: true
+    name: strag_network
